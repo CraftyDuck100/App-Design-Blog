@@ -1,0 +1,16 @@
+{% extends "base.html.jinja" %}
+{% block content %}
+<div id="login_div" class="login_div">
+    <form style="display: inline-block; align-items: center;" method="post">
+        <div class="login_field">
+            <label id="username_label" class="login_label">Username:</label>
+            <input type="text" id="username" class="login_input" name="username">
+        </div>
+        <div class="login_field">
+            <label id="password_label" class="login_label">Password:</label>
+            <input type="password" id="password" class="login_input" name="password">
+        </div>
+        <input type="submit" class="login_submit_button" value="Submit">
+    </form>
+</div>
+{% endblock %}
