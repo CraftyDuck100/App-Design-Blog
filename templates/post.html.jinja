@@ -1,0 +1,100 @@
+{% extends "base.html.jinja" %}
+{% block content %}
+
+<script>
+
+if ( window.history.replaceState ) {
+    window.history.replaceState( null, null, window.location.href );
+}
+
+async function fix(comment, event, form) {
+    if (event.submitter.value == "edit_comment") {
+        event.preventDefault();
+        const formData = new FormData(event.target);
+        formData.append('edited_comment', document.getElementById("comment" + String(comment)).innerHTML)
+        formData.append('action', event.submitter.value)
+        console.log(formData)
+        await fetch('/posts/{{ post[2] }}', {
+            method: "POST",
+            body: formData
+        })
+        .then(response => location.reload(true))
+        .catch(error => {
+            console.error('Error:', error);
+        });
+        return;
+    }
+    if (event.submitter.value == "edit") {
+        event.preventDefault();
+        const formData = new FormData(event.target);
+        formData.append('edited_post', document.getElementById("blog_content").innerHTML)
+        formData.append('action', event.submitter.value)
+        console.log(formData)
+        await fetch('/posts/{{ post[2] }}', {
+            method: "POST",
+            body: formData
+        })
+        .then(response => location.reload(true))
+        .catch(error => {
+            console.error('Error:', error);
+        });
+    }
+}
+
+function toggle(ele) {
+    ele.setAttribute("contenteditable", "true");
+    ele.focus()
+    document.getElementById(ele.id + "_save").hidden = false;
+}
+
+</script>
+
+<div class="blog">
+    <span style="color: white; font-size: 40px;">{{ post[3] }}</span>
+    <span style="color: white; font-size: 23px;">- {{ post[-1] }}</span>
+    <hr>
+    {% if sess[3] == 1 and sess[2] == post[1] %}
+        <form method="post" onsubmit="fix(-1, event, this)">
+            <input type="hidden" name="post_id" hidden readonly value="{{ post[0] }}">
+            <span style="white-space: pre-wrap; color: white" id="blog_content" ondblclick="toggle(this)">{{ post[4] }}</span>
+            <button type="submit" name="action" value="edit" id="blog_content_save" hidden>Save</button>
+        </form>
+    {% else %}
+        <span style="white-space: pre-wrap; color: white" id="blog_content_0">{{ post[4] }}</span>
+    {% endif %}
+    <hr>
+</div>
+<div class="comments">
+    {% if sess %}
+        <form method="post" style="display: inline-flex; align-items: center;">
+            <label style="white-space: pre-wrap;">Comment: </label>
+            <input type="text" class="new_comment" name="new_comment" id="new_comment">
+            <label style="white-space: pre-wrap;"> </label>
+            <button type="submit" name="action" value="comment">Comment</button>
+        </form>
+    {% else %}
+        <span>You must be logged in to post a comment</span>
+    {% endif %}
+    <hr>
+    {% for com in comments %}
+        <div class="comment">
+            {% if sess[2] == com[6] or sess[3] %}
+                <form method="post" onsubmit="fix({{ com[0] }}, event, this)">
+                    <input type="hidden" name="comment_id" hidden readonly value="{{ com[0] }}">
+                    <input type="hidden" name="user_id" hidden readonly value="{{ com[6] }}">
+                    {% if sess[2] == com[6] %}
+                        <span style="white-space: pre-wrap;">{{ com[1] }}:</span>
+                        <span style="white-space: nowrap;" type="text" id="comment{{ com[0] }}" ondblclick="toggle(this)">{{ com[4] }}</span>
+                        <button type="submit" name="action" value="edit_comment" hidden id="comment{{ com[0] }}_save">Save</button>
+                    {% else %}
+                        <span id="comment{{ com[0] }}">{{ com[1] }}: {{ com[4] }}</span>
+                    {% endif %}
+                    <button type="submit" name="action" value="delete_comment">Delete</button>
+                </form>
+            {% else %}
+                <span id="comment{{ com[0] }}">{{ com[1] }}: {{ com[4] }}</span>
+            {% endif %}
+        </div>
+    {% endfor %}
+</div>
+{% endblock %}

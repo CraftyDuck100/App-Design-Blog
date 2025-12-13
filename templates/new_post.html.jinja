@@ -1,0 +1,12 @@
+{% extends "base.html.jinja" %}
+{% block content %}
+<div class="blog">
+    <form method="post">
+        <label for="title_text">Title:</label><br>
+        <input type="text" id="title_text" name="title_text"><br>
+        <label for="blog_text">Blog:</label><br>
+        <textarea id="blog_text" name="blog_text"></textarea><br>
+        <input type="submit" value="Submit">
+    </form>
+</div>
+{% endblock %}

@@ -1,11 +1,22 @@
 {% extends "base.html.jinja" %}
 {% block content %}
-<script src="{{ url_for('static', filename='./scripts/add_cards.js') }}" async></script>
-<form hidden id="form"></form>
-<div class="buttons">
-    <input id="card_input">
-    <button onclick="add_card()">Add Card</button>
-    <button onclick="submit()" id="submit_button">Submit</button>
+{% set index = 0 %}
+<div class="posts">
+    {% for post in posts %}
+        <div class="post_display" id="post{{ index }}">
+            <div class="post_display_title" style="">
+                <a style="font-size: 21px; color: white" href="{{ url_for('posts_sub', title=post[2]) }}">{{ post[3] }}</a><br>
+                <span>{{ post[4][0:(post[4] | length, 100) | min] }}</span>
+            </div>
+            {% if sess[3] == 1 %}
+                <form method="post">
+                    <input style="hidden" value="{{ post[0] }}" hidden name="post_id">
+                    <button type="submit">Delete</button>
+                </form>
+            {% endif %}
+        </div>
+        <hr>
+        {% set index = index + 1 %}
+    {% endfor %}
 </div>
-<div class="add_card_layout" id="add_card_layout"></div>
 {% endblock %}

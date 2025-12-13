@@ -1,11 +1,17 @@
 from flask import Flask, render_template, request, make_response, redirect, url_for
-import dotenv, os, enum, sqlite3, json, datetime, random, math, secrets
+import dotenv, sqlite3, datetime, secrets, re
 dotenv.load_dotenv(".env")
 
 app = Flask(__name__)
 
 conn = sqlite3.connect('./database.db')
 cursor = conn.cursor()
+
+def dint(s: str) -> int:
+    try:
+        return int(s)
+    except ValueError:
+        return -1
 
 try:
     cursor.executescript('''
@@ -24,6 +30,7 @@ try:
         CREATE TABLE IF NOT EXISTS posts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user INTEGER REFERENCES users (id) ON DELETE CASCADE,
+            identifier TEXT UNIQUE NOT NULL,
             title TEXT UNIQUE NOT NULL,
             content BLOB NOT NULL
         );
@@ -32,8 +39,7 @@ try:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user INTEGER DEFAULT -1,
             post INTEGER REFERENCES posts (id) ON DELETE CASCADE DEFAULT -1,
-            is_reply INTEGER DEFAULT 0,
-            reply INTEGER REFERENCES comments (id) ON DELETE CASCADE DEFAULT -1,
+            is_reply INTEGER DEFAULT -1,
             content TEXT NOT NULL,
             deleted INTEGER DEFAULT 0
         );
@@ -75,7 +81,7 @@ def check_session(request, cursor: sqlite3.Cursor):
         )
         sess = cursor.fetchone()
         if sess:
-            if datetime.datetime.now().timestamp() < float(sess[3]) + 3600 * 24 * 3:
+            if datetime.datetime.now().timestamp() < float(sess[4]) + 3600 * 24 * 3:
                 return sess
     return None
 
@@ -90,10 +96,39 @@ def home():
         resp = make_response(render_template("home.html.jinja", sess=None, logged_in=False))
     return resp
 
+@app.route('/logout')
+def logout():
+    conn = sqlite3.connect('./database.db')
+    cursor = conn.cursor()
+    sess = check_session(request, cursor)
+    if sess:
+        resp = make_response(render_template("home.html.jinja", sess=None, logged_in=False))
+        resp.delete_cookie("session_id")
+    else:
+        resp = make_response(render_template("home.html.jinja", sess=None, logged_in=False))
+    return resp
+
+@app.route('/delete-profile')
+def delete_profile():
+    conn = sqlite3.connect('./database.db')
+    cursor = conn.cursor()
+    sess = check_session(request, cursor)
+    if sess:
+        cursor.execute("""
+            DELETE FROM users WHERE id = ?;
+            """,
+            (sess[2], )
+        )
+        conn.commit()
+        resp = make_response(render_template("home.html.jinja", sess=None, logged_in=False))
+        resp.delete_cookie("session_id")
+    else:
+        resp = make_response(render_template("home.html.jinja", sess=None, logged_in=False))
+    return resp
+
 @app.route('/login', methods=["GET", "POST"])
 def login():
     # try:
-        print(request.method)
         conn = sqlite3.connect('./database.db')
         cursor = conn.cursor()
         sess = check_session(request, cursor)
@@ -112,7 +147,7 @@ def login():
                     sess_token = secrets.token_urlsafe(32)
                     cursor.execute("""
                         INSERT INTO login_sessions (session_id, user, admin, gen_time)
-                        VALUES (?, ?, ?)
+                        VALUES (?, ?, ?, ?)
                         RETURNING *
                         -- ON CONFLICT (session_id) ABORT;
                         """,
@@ -124,7 +159,7 @@ def login():
             else:
                 sess_token = secrets.token_urlsafe(32)
                 cursor.execute("""
-                    INSERT INTO users (username, password)
+                    INSERT INTO users (username, password)  
                     VALUES (?, ?)
                     -- ON CONFLICT (username) ABORT
                     RETURNING id;
@@ -157,32 +192,129 @@ def login():
 
 @app.route('/posts', methods=["GET", "POST"])
 def posts():
-    conn = sqlite3.connect('./collection.db')
+    conn = sqlite3.connect('./database.db')
     cursor = conn.cursor()
-    cursor.execute("""SELECT * FROM cards""")
-    card_data = cursor.fetchall()
-    if request.method == 'POST':
-        conn = sqlite3.connect('./collection.db')
-        cursor = conn.cursor()
-        index = 0
-        for i in request.json["card_data"]:
-            cursor.execute(f"""
-                UPDATE cards SET quantity = quantity + ? WHERE card_id = ? AND notes = ? AND condition = ? AND printing = ?;
+    sess = check_session(request, cursor)
+    if request.method == "POST":
+        if sess:
+            if sess[3] == 1:
+                cursor.execute("""
+                    DELETE FROM posts WHERE id = ?;
+                    """,
+                    (dint(request.form.get("post_id")), )
+                )
+    cursor.execute("""
+        SELECT * FROM posts
+        """
+    )
+    posts = cursor.fetchall()
+    conn.commit()
+    return render_template("posts.html.jinja", sess=sess, posts=posts)
+
+@app.route('/posts/<title>', methods=["GET", "POST"])
+def posts_sub(title):
+    conn = sqlite3.connect('./database.db')
+    cursor = conn.cursor()
+    sess = check_session(request, cursor)
+    cursor.execute("""
+        SELECT * FROM posts WHERE identifier = ?
+        """,
+        (title, )
+    )
+    post = cursor.fetchone()
+    if not post:
+        return make_response(redirect(url_for('home')))
+    if request.method == "POST" and sess:
+        if request.form.get("action") == "comment":
+            cursor.execute("""
+                INSERT INTO comments (user, post, content)
+                VALUES (?, ?, ?)
                 """,
-                (request.json["card_quantity"][index], str(i['id']), '1', 2, 'Normal')
+                (sess[2], post[0], str(request.form.get("new_comment")), )
             )
-            index += 1
-        cursor.execute(f"""
-                DELETE FROM cards WHERE quantity <= 0;
-                """
+        elif request.form.get("action") == "edit_comment":
+            print("hi")
+            if dint(request.form.get("user_id")) == sess[2]:
+                cursor.execute("""
+                    UPDATE comments SET content = ? WHERE id = ?;
+                    """,
+                    (str(request.form.get("edited_comment")).replace("<br>", ""), dint(request.form.get("comment_id")), )
+                )
+        elif request.form.get("action") == "edit":
+            if sess[3] == 1:
+                cursor.execute("""
+                    UPDATE posts SET content = ? WHERE id = ?;
+                    """,
+                    (str(request.form.get("edited_post")), dint(request.form.get("post_id")), )
+                )
+        elif request.form.get("action") == "delete_comment":
+            if request.form.get("user_id") == sess[2] or sess[3] == 1:
+                cursor.execute("""
+                    DELETE FROM comments WHERE id = ?
+                    """,
+                    (dint(request.form.get("comment_id")), )
+                )
+    conn.commit()
+    cursor.execute("""
+        SELECT * FROM comments WHERE post = ?
+        """,
+        (post[0], )
+    )
+    comments = cursor.fetchall()
+    cursor.execute("""
+        SELECT id, username FROM users
+        """
+    )
+    users = cursor.fetchall()
+    comments = list(comments)
+    comments = [list(comment) for comment in comments]
+    print(comments)
+    conn.commit()
+    for i in range(comments.__len__()):
+        comments[i].append(comments[i][1])
+        if not comments[i][1] == -1:
+            comments[i][1] = list(filter(lambda x: x[0] == comments[i][1], users))[0][1]
+        else:
+            comments[i][1] = "User Deleted"
+    post = list(post)
+    post.append(list(filter(lambda x: x[0] == post[1], users))[0][1])
+    return render_template("post.html.jinja", sess=sess, post=post, comments=comments)
+
+@app.route('/new-post', methods=["GET", "POST"])
+def new_post():
+    conn = sqlite3.connect('./database.db')
+    cursor = conn.cursor()
+    sess = check_session(request, cursor)
+    if sess:
+        if sess[3] == 1:
+            cursor.execute("""
+                SELECT * FROM users WHERE id = ?
+                """,
+                (int(sess[2]), )
             )
-        cursor.execute("""SELECT * FROM cards""")
-        card_data = cursor.fetchall()
-        conn.commit()
-        return app.response_class(
-            response=json.dumps(card_data),
-            status=200,
-            mimetype='application/json'
-        )
-    conn.close()
-    return render_template("posts.html.jinja", card_data=card_data)
+            user = cursor.fetchone()
+            print(user)
+            if user[3] == 1:
+                if request.method == "POST":
+                    title = request.form.get("title_text")
+                    try:
+                        print((user[0], re.sub("[ ]", "-", re.sub("[^a-zA-Z0-9 ]", "", title)).lower(), title, request.form.get("blog_text")))
+                        cursor.execute("""
+                            INSERT INTO posts (user, identifier, title, content)
+                            VALUES (?, ?, ?, ?)
+                            -- ON CONFLICT (identifier) ABORT
+                            RETURNING identifier;
+                            """,
+                            (user[0], re.sub("[ ]", "-", re.sub("[^a-zA-Z0-9 ]", "", title)).lower(), title, request.form.get("blog_text"))
+                        )
+                        post = cursor.fetchone()[0]
+                        conn.commit()
+                        return make_response(redirect(f'/posts/{post}'))
+                    except sqlite3.IntegrityError as e:
+                        print(f"error {e}")
+                        return make_response(redirect(url_for('home')))
+                else:
+                    return make_response(render_template("new_post.html.jinja", sess=sess))
+        return make_response(redirect(url_for('home')))
+    else:
+        return make_response(redirect(url_for('home')))

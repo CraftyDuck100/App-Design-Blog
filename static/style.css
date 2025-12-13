@@ -1,5 +1,10 @@
 * {
     font-family: Cascadia Code, Calibri, Arial;
+
+}
+
+label, p, span {
+    color: white;
 }
 
 .nav_bar {
